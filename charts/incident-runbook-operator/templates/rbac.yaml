@@ -1,0 +1,71 @@
+{{- if .Values.rbac.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "incident-runbook-operator.serviceAccountName" . }}
+  labels:
+    {{- include "incident-runbook-operator.labels" . | nindent 4 }}
+  {{- with .Values.serviceAccount.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "incident-runbook-operator.fullname" . }}
+  labels:
+    {{- include "incident-runbook-operator.labels" . | nindent 4 }}
+rules:
+# Incident Runbook API resources
+- apiGroups: ["ir.k8s.dev"]
+  resources: ["incidents"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: ["ir.k8s.dev"]
+  resources: ["incidents/status"]
+  verbs: ["get", "update", "patch"]
+- apiGroups: ["ir.k8s.dev"]
+  resources: ["incidents/finalizers"]
+  verbs: ["update"]
+- apiGroups: ["ir.k8s.dev"]
+  resources: ["runbooks"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["ir.k8s.dev"]
+  resources: ["incidentpolicies"]
+  verbs: ["get", "list", "watch"]
+
+# Kubernetes core diagnostics
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: [""]
+  resources: ["events"]
+  verbs: ["get", "list", "watch"]
+
+# Kubernetes write actions
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "list", "watch", "update", "patch"]
+- apiGroups: ["apps"]
+  resources: ["replicasets"]
+  verbs: ["get", "list", "watch"]
+
+{{- with .Values.rbac.rules }}
+{{- toYaml . | nindent 0 }}
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ include "incident-runbook-operator.fullname" . }}
+  labels:
+    {{- include "incident-runbook-operator.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ include "incident-runbook-operator.fullname" . }}
+subjects:
+- kind: ServiceAccount
+  name: {{ include "incident-runbook-operator.serviceAccountName" . }}
+  namespace: {{ .Release.Namespace }}
+{{- end }}

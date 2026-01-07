@@ -1,0 +1,17 @@
+apiVersion: v2
+name: incident-runbook-operator
+description: A Helm chart for the Incident Runbook Operator
+type: application
+version: 0.2.0
+appVersion: "0.2.0"
+keywords:
+  - incident
+  - runbook
+  - automation
+  - kubernetes
+home: https://github.com/nishaero/incident-runbook-operator
+sources:
+  - https://github.com/nishaero/incident-runbook-operator
+maintainers:
+  - name: Platform Team
+    email: platform-team@example.com

@@ -1,0 +1,74 @@
+1. Get the operator status:
+  kubectl get deployment -n {{ .Release.Namespace }} {{ include "incident-runbook-operator.fullname" . }}
+
+2. Check operator logs:
+  kubectl logs -n {{ .Release.Namespace }} -l {{ include "incident-runbook-operator.selectorLabels" . | replace "\n" "," }} -f
+
+3. View the webhook service:
+  kubectl get svc -n {{ .Release.Namespace }} {{ include "incident-runbook-operator.fullname" . }}
+
+{{- if .Values.operator.prometheus.enabled }}
+4. Prometheus integration is enabled:
+  Base URL: {{ .Values.operator.prometheus.baseURL }}
+  Timeout: {{ .Values.operator.prometheus.timeout }}s
+
+{{- end }}
+5. Test the webhook (after exposing the service):
+  curl -X POST http://localhost:{{ .Values.service.port }}/webhook/alertmanager \
+    -H "Content-Type: application/json" \
+    -d '{
+      "status": "firing",
+      "alerts": [{
+        "status": "firing",
+        "labels": {"alertname": "TestAlert", "severity": "high"},
+        "annotations": {"description": "Test alert"},
+        "fingerprint": "test123456789"
+      }],
+      "groupLabels": {"alertname": "TestAlert", "severity": "high"},
+      "groupKey": "test-group",
+      "externalURL": "http://alertmanager:9093",
+      "version": "4",
+      "receiver": "incident-ops"
+    }'
+
+6. Create a test incident:
+  kubectl apply -f - <<EOF
+apiVersion: ir.k8s.dev/v1alpha1
+kind: Incident
+metadata:
+  name: test-incident-$(date +%s)
+  namespace: {{ .Values.operator.incidentNamespace }}
+spec:
+  title: "Test Incident"
+  description: "Test incident for validation"
+  source: "manual"
+  severity: medium
+  labels:
+    app: "test"
+    environment: "dev"
+EOF
+
+7. View incident status and audit trail:
+  kubectl describe incident -n {{ .Values.operator.incidentNamespace }} <incident-name>
+
+8. View runbooks:
+  kubectl get runbook -n {{ .Values.operator.incidentNamespace }}
+
+9. Create a runbook (see docs/examples for samples):
+  kubectl apply -f docs/examples/crashloop-triage.yaml
+
+{{- if .Values.ingress.enabled }}
+10. Webhook is exposed via Ingress:
+{{- range .Values.ingress.hosts }}
+  Host: {{ .host }}
+  Path: {{ range .paths }}{{ .path }}{{ end }}
+{{- end }}
+
+{{- end }}
+For more information, visit: https://github.com/nishaero/incident-runbook-operator
+
+IMPORTANT: 
+- Ensure the operator has RBAC permissions in target namespaces
+- Configure Alertmanager webhook to point to this service
+- Set Prometheus URL in values if using gate steps
+- Review security context and resource limits in values.yaml
