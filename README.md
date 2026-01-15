@@ -7,6 +7,8 @@
 
 A Kubernetes operator for automating incident response through runbooks, diagnostics, and policy-driven actions.
 
+**DISCLAIMER** : Part of the Readme and other comments are added using Local AI, sometimes it can be misleading.
+
 ## Features
 
 - 🚀 **Automated Incident Response**: Detect incidents via Alertmanager webhooks and automatically execute response runbooks
