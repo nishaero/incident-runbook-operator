@@ -1,0 +1,116 @@
+# Example: Bad Rollout Recovery via Rollback
+# Demonstrates rollback action with policy enforcement
+
+---
+apiVersion: ir.k8s.dev/v1alpha1
+kind: IncidentPolicy
+metadata:
+  name: bad-rollout-policy
+  namespace: default
+spec:
+  description: "Policy for handling bad rollout incidents"
+  allowedNamespaces:
+    - "prod"
+    - "staging"
+  allowedActions:
+    - rollback
+    - rollout-restart
+  allowRollback: true
+  requireApprovalForWrites: true
+  maxScaleDelta: 50
+
+---
+apiVersion: ir.k8s.dev/v1alpha1
+kind: Runbook
+metadata:
+  name: bad-rollout-recovery
+  namespace: default
+spec:
+  title: Bad Rollout Recovery
+  description: Automatic rollback for failed deployments
+  owner: platform-team@example.com
+  tags:
+    - deployment
+    - rollout
+    - rollback
+  
+  matchers:
+    matchLabels:
+      incident-type: "rollout-failure"
+
+  steps:
+    # Step 1: Diagnostics - collect pod status and events
+    - name: "diagnose-rollout"
+      type: "Diagnostics"
+      description: "Diagnose the failed rollout"
+      action: "collect-pod-status"
+      timeoutSeconds: 30
+
+    # Step 2: Rollback to previous working version
+    - name: "rollback-deployment"
+      type: "K8sAction"
+      description: "Rollback to previous revision"
+      action: "rollback"
+      parameters:
+        deployment: "api-server"
+      timeoutSeconds: 60
+      retryPolicy:
+        maxRetries: 2
+        backoffSeconds: 10
+
+    # Step 3: Verify rollback was successful
+    - name: "verify-rollback"
+      type: "Diagnostics"
+      description: "Verify rollback completed"
+      action: "collect-pod-status"
+      timeoutSeconds: 30
+
+---
+apiVersion: ir.k8s.dev/v1alpha1
+kind: Incident
+metadata:
+  name: rollout-failure-20240115-prod
+  namespace: default
+  labels:
+    alertmanager.io/receiver: "incident-ops"
+spec:
+  title: "Bad Rollout: api-server in prod"
+  description: "Deployment api-server rolled out bad version, pods crashing"
+  source: "alertmanager"
+  severity: critical
+  policyRef: "bad-rollout-policy"
+  runbookRef: "bad-rollout-recovery"
+  assignee: "incident-commander@example.com"
+  approved: true  # Approval given to allow rollback
+  labels:
+    incident-type: "rollout-failure"
+    service: "api-server"
+    environment: "prod"
+  notificationChannels:
+    - "slack-incidents"
+    - "pagerduty"
+status:
+  phase: "InProgress"
+  startTime: "2024-01-15T14:30:00Z"
+  lastUpdate: "2024-01-15T14:35:00Z"
+  message: "Executing rollback with policy enforcement"
+  auditEntries:
+    - timestamp: "2024-01-15T14:30:00Z"
+      actor: "alertmanager-webhook"
+      action: "create"
+      result: "success"
+    - timestamp: "2024-01-15T14:32:00Z"
+      actor: "incident-commander@example.com"
+      action: "approve"
+      message: "Approved rollback action"
+      result: "success"
+    - timestamp: "2024-01-15T14:33:00Z"
+      actor: "execution-engine"
+      action: "execute_diagnostics"
+      message: "Collected pod status and events"
+      result: "success"
+    - timestamp: "2024-01-15T14:34:00Z"
+      actor: "execution-engine"
+      action: "execute_actions"
+      message: "Rolled back deployment api-server to previous revision"
+      result: "success"

@@ -1,0 +1,91 @@
+# Example Runbook: Crashloop Triage
+# This runbook performs diagnostics-only triage for pod crashloop incidents
+apiVersion: ir.k8s.dev/v1alpha1
+kind: Runbook
+metadata:
+  name: crashloop-triage
+  namespace: default
+spec:
+  title: Pod Crashloop Triage
+  description: Diagnose and collect evidence for pod crashloop incidents
+  owner: platform-team@example.com
+  tags:
+    - pod
+    - crashloop
+    - diagnostics
+  
+  # Match incidents with app=web and severity=high
+  matchers:
+    matchLabels:
+      app: "web"
+    matchExpressions:
+      - key: severity
+        operator: In
+        values:
+          - high
+          - critical
+  
+  steps:
+    # Step 1: Collect pod status and restart counts
+    - name: "collect-pod-status"
+      type: "Diagnostics"
+      description: "Collect current pod status and restart counts"
+      action: "collect-pod-status"
+      timeoutSeconds: 30
+      retryPolicy:
+        maxRetries: 2
+        backoffSeconds: 5
+    
+    # Step 2: Collect recent events
+    - name: "collect-pod-events"
+      type: "Diagnostics"
+      description: "Collect recent Kubernetes events for pods"
+      action: "collect-pod-events"
+      timeoutSeconds: 30
+      parameters:
+        label-selector: "app=web"
+      retryPolicy:
+        maxRetries: 2
+        backoffSeconds: 5
+    
+    # Step 3: Collect log summaries
+    - name: "collect-pod-logs"
+      type: "Diagnostics"
+      description: "Collect last N lines from pod logs"
+      action: "collect-pod-logs"
+      timeoutSeconds: 60
+      parameters:
+        max-lines: "50"
+        max-pods: "5"
+      retryPolicy:
+        maxRetries: 1
+        backoffSeconds: 10
+
+---
+# Example Incident that matches the crashloop-triage runbook
+apiVersion: ir.k8s.dev/v1alpha1
+kind: Incident
+metadata:
+  name: alert-abc123def456
+  namespace: default
+  annotations:
+    alertmanager.io/groupKey: "web-app-alerting"
+spec:
+  title: "PodCrashLooping: web-app-prod"
+  description: "Pod web-app-prod is in crashloop state"
+  source: "alertmanager"
+  severity: high
+  labels:
+    app: "web"
+    environment: "prod"
+    service: "web-api"
+status:
+  phase: "Open"
+  startTime: "2024-01-15T10:30:00Z"
+  lastUpdate: "2024-01-15T10:30:00Z"
+  message: "Incident created from Alertmanager alert"
+  auditEntries:
+    - timestamp: "2024-01-15T10:30:00Z"
+      actor: "alertmanager-webhook"
+      action: "create"
+      result: "success"

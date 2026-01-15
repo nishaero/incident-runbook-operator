@@ -1,0 +1,62 @@
+# Chart testing configuration
+# See: https://github.com/helm/chart-testing
+
+# Chart repositories to add
+repos:
+  - name: stable
+    url: https://charts.helm.sh/stable
+
+# Directories to test
+chartDirs:
+  - charts
+
+# Chart to test
+charts:
+  - incident-runbook-operator
+
+# Linting configuration
+linting:
+  enabled: true
+
+# Installation configuration
+install:
+  enabled: true
+  values: {}
+  wait: true
+  timeout: 5m
+
+# Release name for testing
+releaseName: incident-runbook-operator
+
+# Namespace for testing
+namespace: incident-runbook-operator-system
+
+# Create namespace if it doesn't exist
+createNamespace: true
+
+# Validate chart values against schema
+validate: true
+
+# Debug mode
+debug: false
+
+# Excluded charts
+excluded: []
+
+# Chart yaml specific validation
+chartYamlSchema: |
+  $schema: https://json-schema.org/draft-07/schema#
+  type: object
+  required:
+    - apiVersion
+    - name
+    - version
+  properties:
+    apiVersion:
+      type: string
+    name:
+      type: string
+    version:
+      type: string
+    description:
+      type: string

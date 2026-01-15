@@ -1,0 +1,132 @@
+# Default values for incident-runbook-operator
+
+replicaCount: 1
+
+image:
+  repository: ghcr.io/nishaero/incident-runbook-operator
+  pullPolicy: IfNotPresent
+  tag: "latest"
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 65532
+
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 250m
+    memory: 256Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+
+nodeSelector: {}
+
+tolerations: []
+
+affinity: {}
+
+# Operator configuration
+operator:
+  # Namespace where incidents are managed
+  incidentNamespace: "incident-runbook-operator-system"
+  
+  # Metrics server bind address
+  metricsBindAddress: ":8080"
+  
+  # Health probe bind address
+  healthProbeBindAddress: ":8081"
+  
+  # Webhook server bind address
+  webhookBindAddress: ":8082"
+  
+  # Enable leader election for HA
+  leaderElection: false
+  
+  # Prometheus integration
+  prometheus:
+    enabled: true
+    baseURL: "http://prometheus.monitoring:9090"
+    timeout: 30
+
+# Webhook service configuration
+service:
+  type: ClusterIP
+  port: 80
+  webhookPort: 8082
+  annotations: {}
+
+# Webhook ingress configuration (optional)
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: incident-webhook.example.com
+      paths:
+        - path: /webhook
+          pathType: Prefix
+  tls: []
+
+# Logging configuration
+logging:
+  level: "info"  # debug, info, warn, error
+  format: "json"
+
+# RBAC configuration
+rbac:
+  create: true
+  rules: []
+
+# Pod disruption budget
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
+
+# Network policy (optional)
+networkPolicy:
+  enabled: false
+  policyTypes:
+    - Ingress
+    - Egress
+
+# Volume mounts for temporary files
+volumes:
+  - name: tmp
+    emptyDir: {}
+  - name: var-run
+    emptyDir: {}
+
+volumeMounts:
+  - name: tmp
+    mountPath: /tmp
+  - name: var-run
+    mountPath: /var/run

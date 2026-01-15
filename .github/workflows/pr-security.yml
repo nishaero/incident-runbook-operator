@@ -1,0 +1,181 @@
+name: PR Security Scan
+
+on:
+  pull_request:
+    branches:
+      - main
+      - develop
+
+permissions:
+  contents: read
+  security-events: write
+  pull-requests: write
+
+jobs:
+  trivy-scan:
+    name: Trivy Filesystem Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Trivy filesystem scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          severity: 'CRITICAL,HIGH,MEDIUM'
+          exit-code: '0'
+
+      - name: Upload Trivy results to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v2
+        if: always()
+        with:
+          sarif_file: 'trivy-results.sarif'
+          category: 'trivy'
+
+      - name: Comment PR with scan results
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            const results = JSON.parse(fs.readFileSync('trivy-results.sarif', 'utf8'));
+            
+            let criticalCount = 0;
+            let highCount = 0;
+            let mediumCount = 0;
+            
+            if (results.runs && results.runs[0] && results.runs[0].results) {
+              results.runs[0].results.forEach(result => {
+                const level = result.level || 'note';
+                if (level === 'error') criticalCount++;
+                else if (level === 'warning') highCount++;
+                else if (level === 'note') mediumCount++;
+              });
+            }
+            
+            let comment = '## 🔒 Trivy Security Scan Results\n\n';
+            comment += `- **Critical**: ${criticalCount}\n`;
+            comment += `- **High**: ${highCount}\n`;
+            comment += `- **Medium**: ${mediumCount}\n\n`;
+            
+            if (criticalCount + highCount + mediumCount === 0) {
+              comment += '✅ No vulnerabilities found!\n';
+            } else {
+              comment += '⚠️ Review vulnerabilities in the [Security tab](https://github.com/${{ github.repository }}/security/code-scanning).\n';
+            }
+            
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: comment
+            });
+
+  dependency-check:
+    name: Dependency Vulnerability Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v4
+        with:
+          go-version: '1.21'
+          cache: true
+
+      - name: Run govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
+  dockerfile-scan:
+    name: Dockerfile Security Scan
+    runs-on: ubuntu-latest
+    if: hashFiles('Dockerfile') != ''
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Run Hadolint (Dockerfile linter)
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+          failure-threshold: warning
+
+  secrets-scan:
+    name: Secret Detection
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run TruffleHog secret scan
+        uses: trufflesecurity/trufflehog@main
+        with:
+          path: ./
+          base: ${{ github.event.pull_request.base.sha }}
+          head: ${{ github.event.pull_request.head.sha }}
+          extra_args: --debug --only-verified
+
+  sbom-generation:
+    name: Generate SBOM
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v4
+        with:
+          go-version: '1.21'
+
+      - name: Install syft
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
+
+      - name: Generate SBOM
+        run: |
+          syft . -o cyclonedx-json > sbom.json
+          syft . -o cyclonedx > sbom.xml
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@v3
+        with:
+          name: sbom
+          path: sbom.*
+          retention-days: 30
+
+  helm-security:
+    name: Helm Chart Security
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v3
+        with:
+          version: 'latest'
+
+      - name: Scan Helm chart for security issues
+        run: |
+          # Check for hardcoded secrets in values
+          if grep -r "password\|secret\|token\|key" charts/*/values.yaml | grep -v "^#"; then
+            echo "⚠️ Potential hardcoded secrets found in Helm values"
+            exit 1
+          fi
+          
+          # Validate security context settings
+          echo "Validating security context in Deployment..."
+          helm template incident-runbook-operator ./charts/incident-runbook-operator | \
+            grep -A 20 "securityContext:" || echo "No securityContext found"

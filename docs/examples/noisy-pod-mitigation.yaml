@@ -1,0 +1,116 @@
+# Example: Noisy Pod Mitigation via Scaling
+# Demonstrates scale action with maxScaleDelta policy enforcement
+
+---
+apiVersion: ir.k8s.dev/v1alpha1
+kind: IncidentPolicy
+metadata:
+  name: noisy-pod-policy
+  namespace: default
+spec:
+  description: "Policy for mitigating noisy pod incidents"
+  allowedNamespaces:
+    - "staging"
+    - "dev"
+  allowedActions:
+    - scale
+    - rollout-restart
+  maxScaleDelta: 30
+  requireApprovalForWrites: false
+
+---
+apiVersion: ir.k8s.dev/v1alpha1
+kind: Runbook
+metadata:
+  name: noisy-pod-mitigation
+  namespace: default
+spec:
+  title: Noisy Pod Mitigation
+  description: Reduce noisy pod load via scaling
+  owner: platform-team@example.com
+  tags:
+    - pod
+    - scaling
+    - noise
+
+  matchers:
+    matchLabels:
+      incident-type: "noisy-pod"
+    matchExpressions:
+      - key: severity
+        operator: In
+        values:
+          - medium
+          - low
+
+  steps:
+    # Step 1: Diagnose the issue
+    - name: "diagnose-noise"
+      type: "Diagnostics"
+      description: "Diagnose noisy pod"
+      action: "collect-pod-events"
+      timeoutSeconds: 30
+
+    # Step 2: Reduce replicas (respects maxScaleDelta: 30)
+    - name: "reduce-load"
+      type: "K8sAction"
+      description: "Scale down to reduce noisy pod load"
+      action: "scale"
+      parameters:
+        deployment: "log-processor"
+        replicas: "3"  # Will be validated against maxScaleDelta
+      timeoutSeconds: 60
+      retryPolicy:
+        maxRetries: 1
+        backoffSeconds: 5
+
+    # Step 3: Verify scaling worked
+    - name: "verify-scale"
+      type: "Diagnostics"
+      description: "Verify scale completed"
+      action: "collect-pod-status"
+      timeoutSeconds: 30
+
+---
+apiVersion: ir.k8s.dev/v1alpha1
+kind: Incident
+metadata:
+  name: noisy-pod-20240115-staging
+  namespace: default
+  labels:
+    alertmanager.io/receiver: "incident-ops"
+spec:
+  title: "Noisy Pod: log-processor in staging"
+  description: "log-processor pods generating excessive logs, filling disk"
+  source: "alertmanager"
+  severity: medium
+  policyRef: "noisy-pod-policy"
+  runbookRef: "noisy-pod-mitigation"
+  assignee: "on-call@example.com"
+  approved: false  # Not required since requireApprovalForWrites=false
+  labels:
+    incident-type: "noisy-pod"
+    service: "log-processor"
+    environment: "staging"
+  notificationChannels:
+    - "slack-alerts"
+status:
+  phase: "InProgress"
+  startTime: "2024-01-15T10:15:00Z"
+  lastUpdate: "2024-01-15T10:22:00Z"
+  message: "Executing scaling mitigation without approval requirement"
+  auditEntries:
+    - timestamp: "2024-01-15T10:15:00Z"
+      actor: "alertmanager-webhook"
+      action: "create"
+      result: "success"
+    - timestamp: "2024-01-15T10:17:00Z"
+      actor: "execution-engine"
+      action: "execute_diagnostics"
+      message: "Collected pod events"
+      result: "success"
+    - timestamp: "2024-01-15T10:20:00Z"
+      actor: "execution-engine"
+      action: "execute_actions"
+      message: "Scaled deployment log-processor from 5 to 3 replicas (delta: 2, within maxScaleDelta: 30)"
+      result: "success"
